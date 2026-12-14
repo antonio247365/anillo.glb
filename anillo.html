@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Anillo Realista - Joyería 3D</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Helvetica Neue', sans-serif;
+        }
+
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            outline: none;
+        }
+
+        #ui-container {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+            z-index: 10;
+            padding: 0 10px;
+        }
+
+        .btn {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            color: white;
+            padding: 10px 20px;
+            font-size: 12px;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            cursor: pointer;
+            border-radius: 25px;
+            backdrop-filter: blur(8px);
+            transition: all 0.3s ease;
+        }
+
+        .btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: translateY(-2px);
+        }
+
+        .btn.active {
+            background: rgba(255, 255, 255, 0.25);
+            border-color: rgba(255, 255, 255, 0.5);
+        }
+
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 12px;
+            letter-spacing: 2px;
+            opacity: 0.8;
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="loading">CARGANDO ANILLO 3D...</div>
+
+    <div id="ui-container">
+        <button class="btn active" onclick="setMetal('silver', this)">Plata</button>
+        <button class="btn" onclick="setMetal('gold', this)">Oro 18k</button>
+        <button class="btn" onclick="setMetal('rose', this)">Oro Rosa</button>
+        <button class="btn" onclick="toggleBg()">Fondo</button>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 0, 6);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.2;
+        renderer.shadowMap.enabled = true;
+        document.body.appendChild(renderer.domElement);
+
+        // Entorno de estudio para reflejos realistas
+        const pmremGenerator = new THREE.PMREMGenerator(renderer);
+        scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+
+        const backgrounds = [null, new THREE.Color(0x1a1a1a), new THREE.Color(0x050510)];
+        let currentBgIndex = 0;
+
+        let ringMesh = null;
+        const metalMaterials = []; // Guardamos los materiales para cambiar el color
+
+        const loader = new GLTFLoader();
+        const MODEL_URL = 'anillo.glb'; // ⬅️ Asegúrate de que tu archivo se llame así
+
+        loader.load(
+            MODEL_URL,
+            (gltf) => {
+                ringMesh = gltf.scene;
+
+                // Calcular tamaño real para centrarlo y ajustarlo a la cámara
+                const box = new THREE.Box3().setFromObject(ringMesh);
+                const center = box.getCenter(new THREE.Vector3());
+                const size = box.getSize(new THREE.Vector3());
+
+                // Centrar el modelo en el origen
+                ringMesh.position.sub(center);
+
+                // Escalar automáticamente para que quepa bien en pantalla
+                const maxDim = Math.max(size.x, size.y, size.z);
+                const scaleFactor = 3.5 / maxDim;
+                ringMesh.scale.setScalar(scaleFactor);
+
+                // Aplicar material físico a todas las mallas del anillo
+                ringMesh.traverse((child) => {
+                    if (child.isMesh) {
+                        child.castShadow = true;
+                        child.receiveShadow = true;
+
+                        const mat = new THREE.MeshPhysicalMaterial({
+                            color: 0xE8E8E8, // Plata por defecto
+                            metalness: 1.0,
+                            roughness: 0.15,
+                            clearcoat: 1.0,
+                            clearcoatRoughness: 0.1
+                        });
+                        child.material = mat;
+                        metalMaterials.push(mat);
+                    }
+                });
+
+                scene.add(ringMesh);
+                document.getElementById('loading').style.display = 'none';
+            },
+            (xhr) => {
+                // Muestra progreso de carga si el archivo es pesado
+                if (xhr.total) {
+                    const pct = Math.round((xhr.loaded / xhr.total) * 100);
+                    document.getElementById('loading').textContent = `CARGANDO... ${pct}%`;
+                }
+            },
+            (error) => {
+                console.error('Error cargando anillo.glb:', error);
+                document.getElementById('loading').innerHTML =
+                    "⚠️ No se encontró <strong>anillo.glb</strong>.<br>Verifica que el archivo esté en la misma carpeta y que lo abras con Live Server.";
+            }
+        );
+
+        // Luces adicionales para brillo del diamante/metal
+        const spotLight = new THREE.SpotLight(0xffffff, 5);
+        spotLight.position.set(2, 5, 4);
+        spotLight.castShadow = true;
+        scene.add(spotLight);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.minDistance = 2;
+        controls.maxDistance = 10;
+
+        window.setMetal = (type, btn) => {
+            document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+
+            let color;
+            switch (type) {
+                case 'gold': color = 0xFFD700; break;
+                case 'rose': color = 0xB76E79; break;
+                default: color = 0xE8E8E8;
+            }
+
+            metalMaterials.forEach(mat => mat.color.setHex(color));
+        };
+
+        window.toggleBg = () => {
+            currentBgIndex = (currentBgIndex + 1) % backgrounds.length;
+            const bg = backgrounds[currentBgIndex];
+            scene.background = bg;
+            renderer.setClearColor(bg || 0x000000, bg ? 1 : 0);
+        };
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if (ringMesh) {
+                ringMesh.rotation.y += 0.005;
+                ringMesh.position.y = Math.sin(Date.now() * 0.001) * 0.05;
+            }
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+
+</html>
